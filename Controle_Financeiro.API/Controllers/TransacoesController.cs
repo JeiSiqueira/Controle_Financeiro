@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Authorization;
 using Controle_Financeiro.Application.DTOs.Transacao;
 using Controle_Financeiro.Application.Interfaces;
 using Controle_Financeiro.Shared.Responses;
-using System.Security.Claims;
 
 namespace Controle_Financeiro.API.Controllers;
 
@@ -19,19 +18,6 @@ public class TransacoesController : ControllerBase
     public TransacoesController(ITransacaoService service)
     {
         _service = service;
-    }
-
-    [Authorize]
-    [HttpGet("teste")]
-    public IActionResult Teste()
-    {
-        return Ok(new
-        {
-            mensagem = "JWT funcionando nas transações!",
-            usuarioId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value,
-            email = User.FindFirst(ClaimTypes.Email)?.Value,
-            autenticado = User.Identity?.IsAuthenticated
-        });
     }
 
     // GET: api/transacoes
