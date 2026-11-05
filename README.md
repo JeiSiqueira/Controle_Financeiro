@@ -1,48 +1,67 @@
-<<<<<<< HEAD
 # Controle Financeiro
 
 Aplicação web para gerenciamento de receitas, despesas e categorias.
 
-Projeto desenvolvido como parte do meu portfólio para aplicar na prática conhecimentos de desenvolvimento backend, frontend, APIs REST, autenticação, banco de dados e integração entre aplicações.
+Projeto desenvolvido como parte do meu portfólio, para aplicar na prática conhecimentos de desenvolvimento back-end e front-end, APIs REST, autenticação, banco de dados e integração entre aplicações.
+
+> **Front-end:** [Controle_Financeiro-Frontend](https://github.com/JeiSiqueira/Controle_Financeiro-Frontend) (React + TypeScript + Vite)
+
+<!-- Adicione aqui capturas de tela do dashboard e dos relatórios:
+![Dashboard](docs/dashboard.png)
+-->
 
 ## Sobre o projeto
 
-O Controle Financeiro permite que usuários gerenciem suas movimentações financeiras, cadastrando receitas e despesas, organizando transações por categorias e acompanhando um resumo financeiro através do dashboard.
+O Controle Financeiro permite que usuários gerenciem suas movimentações financeiras: cadastrar receitas e despesas, organizar transações por categorias, acompanhar um resumo no dashboard e gerar relatórios por período com exportação para Excel.
 
-A aplicação possui autenticação de usuários utilizando JWT e integração entre uma API desenvolvida em C#/.NET e um frontend desenvolvido em React + TypeScript.
+A aplicação possui autenticação com JWT e integração entre uma API em C#/.NET e um front-end em React + TypeScript. Cada usuário enxerga apenas as próprias transações.
 
 ## Funcionalidades
 
+**Autenticação**
 - Cadastro de usuário
-- Login e autenticação com JWT
-- Proteção de rotas autenticadas
+- Login com geração de token JWT
+- Senhas armazenadas como hash (BCrypt)
+- Proteção das rotas autenticadas
+
+**Transações**
 - Cadastro de receitas e despesas
-- Listagem de transações
-- Edição de transações
-- Exclusão de transações
-- Cadastro de categorias
+- Listagem, consulta por id, edição e exclusão
+- Associação a categorias
+- Isolamento por usuário: cada um acessa apenas os próprios lançamentos
+
+**Categorias**
+- Cadastro, listagem, edição e exclusão
 - Prevenção de categorias duplicadas
 - Criação de categoria durante o cadastro de uma transação
-- Dashboard com receitas, despesas e saldo
-- Integração entre frontend e backend
-- Tratamento global de exceções na API
+
+**Relatórios**
+- Geração por período (data inicial e final)
+- Total de receitas, total de despesas e saldo
+- Resumo mensal com resultado e situação financeira (lucro, déficit ou equilíbrio)
+- Detalhamento das transações do período
+- Exportação para Excel (`.xlsx`) com a biblioteca ClosedXML
+
+**Outros**
+- Tratamento global de exceções via middleware
+- Documentação interativa com Swagger
 
 ## Tecnologias
 
-### Backend
+### Back-end
 
 - C#
-- .NET 8
+- .NET 10
 - ASP.NET Core Web API
-- Entity Framework Core
+- Entity Framework Core (com Migrations)
 - MySQL
-- JWT
+- JWT (JSON Web Token)
 - BCrypt
-- Swagger
-- Repository Pattern
-- DTOs
+- ClosedXML
+- Swagger / OpenAPI
+- Repository Pattern e DTOs
 
-### Frontend
+### Front-end
 
 - React
 - TypeScript
@@ -53,208 +72,144 @@ A aplicação possui autenticação de usuários utilizando JWT e integração e
 
 ### Ferramentas
 
-- Visual Studio
-- Visual Studio Code
-- Git
-- GitHub
+- Visual Studio e VS Code
+- Git e GitHub
 - Swagger
 
 ## Arquitetura
 
-O backend foi organizado em camadas para separar as responsabilidades da aplicação.
+O back-end foi organizado em camadas, separando as responsabilidades da aplicação:
 
 ```text
-backend/
-│
-├── Controle_Financeiro.API
-│   ├── Controllers
-│   ├── Middleware
-│   └── Services
-│
-├── Controle_Financeiro.Application
-│   ├── DTOs
-│   ├── Interfaces
-│   ├── Services
-│   └── Exceptions
-│
-├── Controle_Financeiro.Domain
-│   └── Entities
-│
-├── Controle_Financeiro.Infrastructure
-│   ├── Data
-│   ├── Repositories
-│   └── Migrations
-│
-└── Controle_Financeiro.Shared
-    └── Responses
+Controle_Financeiro.API              # Controllers, Middleware e serviços da API
+├── Controllers
+├── Middleware
+└── Services
+
+Controle_Financeiro.Application      # Regras de negócio
+├── Dtos
+├── Interfaces
+├── Services
+└── Exceptions
+
+Controle_Financeiro.Domain           # Entidades do domínio
+└── Entities
+
+Controle_Financeiro.Infrastructure   # Acesso a dados
+├── Data
+├── Repositories
+└── Migrations
+
+Controle_Financeiro.Shared           # Respostas padronizadas
+└── Responses
 ```
+
+Essa organização permite separar API, regras de aplicação, domínio e acesso aos dados.
+
+## Endpoints
+
+### Autenticação
+
+| Método | Rota | Descrição |
+|--------|------|-----------|
+| POST | `/api/Auth/register` | Cadastra um usuário |
+| POST | `/api/Auth/login` | Autentica e devolve o token JWT |
+| GET | `/api/Auth/me` | Retorna os dados do usuário autenticado |
+
+### Transações
+
+| Método | Rota | Descrição |
+|--------|------|-----------|
+| GET | `/api/Transacoes` | Lista as transações do usuário |
+| GET | `/api/Transacoes/{id}` | Busca uma transação por id |
+| POST | `/api/Transacoes` | Cadastra uma transação |
+| PUT | `/api/Transacoes/{id}` | Atualiza uma transação |
+| DELETE | `/api/Transacoes/{id}` | Remove uma transação |
+
+### Categorias
+
+| Método | Rota | Descrição |
+|--------|------|-----------|
+| GET | `/api/categorias` | Lista as categorias |
+| GET | `/api/categorias/{id}` | Busca uma categoria por id |
+| POST | `/api/categorias` | Cadastra uma categoria |
+| PUT | `/api/categorias/{id}` | Atualiza uma categoria |
+| DELETE | `/api/categorias/{id}` | Remove uma categoria |
+
+### Relatórios
+
+| Método | Rota | Descrição |
+|--------|------|-----------|
+| GET | `/api/Relatorios` | Gera o relatório do período |
+| GET | `/api/Relatorios/exportar` | Exporta o relatório em `.xlsx` |
+
+Os endpoints de relatório recebem uma data inicial e uma data final para definir o período da consulta.
+
+## Banco de dados
+
+O projeto utiliza **MySQL** e **Entity Framework Core** como ORM. As alterações da estrutura do banco são gerenciadas com EF Core Migrations.
 
 ## Como executar
 
 ### Pré-requisitos
 
-- .NET 8 SDK
-- Node.js
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - MySQL
 - Git
+- Node.js (apenas para o front-end)
 
-### Backend
-
-Clone o repositório:
+### 1. Clone o repositório
 
 ```bash
 git clone https://github.com/JeiSiqueira/Controle_Financeiro.git
-=======
-#  Controle Financeiro — Backend
-
-API REST desenvolvida em **C# e .NET 10** para gerenciamento de receitas e despesas pessoais.
-
-O projeto tem como objetivo oferecer uma API organizada para controle financeiro, utilizando autenticação, persistência de dados, arquitetura em camadas e geração de relatórios financeiros.
-
-##  Tecnologias
-
-* C#
-* .NET 10
-* ASP.NET Core Web API
-* Entity Framework Core
-* MySQL
-* JWT (JSON Web Token)
-* Swagger / OpenAPI
-* ClosedXML
-* Git / GitHub
-
-##  Funcionalidades
-
-###  Autenticação
-
-* Cadastro de usuários
-* Login
-* Autenticação utilizando JWT
-* Proteção dos endpoints com autenticação
-
-###  Transações
-
-* Cadastro de receitas e despesas
-* Consulta de transações
-* Consulta de transação por ID
-* Atualização de transações
-* Exclusão de transações
-* Associação com categorias
-* Identificação do tipo da transação
-
-###  Relatórios financeiros
-
-* Geração de relatórios por período
-* Total de receitas
-* Total de despesas
-* Cálculo do saldo
-* Resumo financeiro mensal
-* Resultado mensal
-* Identificação da situação financeira mensal
-* Detalhamento das transações do período
-
-###  Exportação para Excel
-
-* Exportação dos relatórios financeiros para Excel
-* Geração de arquivos `.xlsx`
-* Utilização da biblioteca **ClosedXML**
-
-##  Arquitetura
-
-O projeto utiliza uma arquitetura organizada em camadas, buscando separar as responsabilidades da aplicação:
-
-```text
-Controle_Financeiro/
-│
-├── Controle_Financeiro.API/
-│   ├── Controllers/
-│   ├── Services/
-│   └── Program.cs
-│
-├── Controle_Financeiro.Application/
-│   ├── Dtos/
-│   ├── Interfaces/
-│   └── Services/
-│
-├── Controle_Financeiro.Domain/
-│
-├── Controle_Financeiro.Infrastructure/
-│   └── Repositories/
-│
-└── Controle_Financeiro.Shared/
+cd Controle_Financeiro
 ```
 
-Essa organização permite separar as responsabilidades entre API, regras de aplicação, domínio e acesso aos dados.
+### 2. Configure a conexão e a chave JWT
 
-##  Principais endpoints
+Os dados sensíveis não ficam no repositório. Use o gerenciador de segredos do .NET, na pasta `Controle_Financeiro.API`:
 
-### Autenticação
-
-```http
-POST /api/Auth
+```bash
+dotnet user-secrets init
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Port=3306;Database=controle_financeiro;User=root;Password=sua_senha;"
+dotnet user-secrets set "Jwt:Key" "uma-chave-secreta-longa-de-pelo-menos-32-caracteres"
 ```
 
-### Transações
+O `Issuer` e o `Audience` já estão no `appsettings.json`. A aplicação não sobe sem a `Jwt:Key`.
 
-```http
-GET    /api/Transacoes
-GET    /api/Transacoes/{id}
-POST   /api/Transacoes
-PUT    /api/Transacoes/{id}
-DELETE /api/Transacoes/{id}
-```
+### 3. Execute as migrations
 
-### Relatórios
-
-```http
-GET /api/Relatorios
-GET /api/Relatorios/exportar
-```
-
-Os endpoints de relatório recebem uma **data inicial** e uma **data final** para definir o período da consulta.
-
-##  Banco de dados
-
-O projeto utiliza MySQL para armazenamento dos dados e Entity Framework Core como ORM.
-
-As alterações da estrutura do banco são gerenciadas utilizando EF Core Migrations.
-
-Como executar
-Pré-requisitos
-
-Antes de executar o projeto, tenha instalado:
-
-.NET 10 SDK
-MySQL
-Visual Studio ou VS Code
-Git
-1. Clone o repositório
-git clone https://github.com/JeiSiqueira/Controle_Financeiro.git
-2. Configure o banco de dados
-
-Configure a connection string do MySQL nas configurações da aplicação.
-
-3. Execute as migrations
+```bash
 dotnet ef database update
-4. Execute a API
+```
+
+### 4. Execute a API
+
+```bash
 dotnet run
-Documentação da API
+```
 
-A API utiliza Swagger / OpenAPI para documentação e testes dos endpoints.
+### 5. Documentação da API
 
-Após iniciar a aplicação, acesse a rota do Swagger disponibilizada pelo projeto.
+Em ambiente de desenvolvimento, acesse o Swagger em `https://localhost:{porta}/swagger`. A porta aparece na saída do `dotnet run`.
 
-Frontend
+Para testar os endpoints protegidos, faça login, copie o token retornado e informe `Bearer {token}` no botão **Authorize** do Swagger.
 
-O projeto possui um frontend desenvolvido utilizando React, TypeScript e Vite.
+## Front-end
 
-Repositório:
+O front-end foi desenvolvido com React, TypeScript e Vite.
 
-https://github.com/JeiSiqueira/Controle_Financeiro-Frontend
+Repositório: [Controle_Financeiro-Frontend](https://github.com/JeiSiqueira/Controle_Financeiro-Frontend)
 
-Desenvolvido por
+## Melhorias futuras
 
-Jeimili Siqueira Mendes
+- Testes unitários da regra de cálculo dos relatórios (xUnit)
+- Deploy da aplicação
+- Filtros e paginação na listagem de transações
 
-Projeto desenvolvido para estudo, prática e construção de portfólio profissional, com foco em desenvolvimento de APIs REST utilizando C# e .NET, integração com banco de dados relacional, autenticação e geração de relatórios financeiros.
->>>>>>> 94e4a9a77b7d2de5ef6b730fb002b984f3e74731
+## Desenvolvido por
+
+**Jeimili Siqueira Mendes**
+[GitHub](https://github.com/JeiSiqueira) | [LinkedIn](https://www.linkedin.com/in/jeimili-siqueira)
+
+Projeto desenvolvido para estudo, prática e construção de portfólio profissional, com foco em APIs REST com C# e .NET, integração com banco de dados relacional, autenticação e geração de relatórios financeiros.
