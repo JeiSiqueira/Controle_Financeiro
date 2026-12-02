@@ -210,7 +210,7 @@ Basta `git push`: cada repositório faz o build, publica a imagem e troca só o 
 Actions → **Deploy API** (ou **Deploy Frontend**) → **Run workflow**, informando no campo `tag`
 o SHA de um commit anterior. Pula o build e só troca a imagem.
 
-> Migrations não são revertidas automaticamente. Antes de um deploy com migration destrutiva, faça backup (seção 5).
+> Migrations não são revertidas automaticamente. Todo deploy da API faz um backup do banco antes de trocar o container (seção 5). Se uma migration der errado, restaure o backup.
 
 ### Comandos na VPS
 
@@ -231,6 +231,7 @@ Arquivos gerados pelo deploy em `~/controlefinanceiro` (não editar à mão, sã
 | Arquivo | Conteúdo |
 |---|---|
 | `docker-compose.prod.yml` | Cópia do `deploy/docker-compose.prod.yml` |
+| `backup.sh` | Cópia do `deploy/backup.sh` (rodado pelo cron às 03:15) |
 | `.env` | `API_IMAGE` e `WEB_IMAGE` em uso |
 | `.env.db` | Credenciais do MySQL (permissão 600) |
 | `.env.api` | Connection string e `Jwt__Key` (permissão 600) |
@@ -239,27 +240,47 @@ Arquivos gerados pelo deploy em `~/controlefinanceiro` (não editar à mão, sã
 
 ## 5. Backup e restauração do MySQL
 
+O backup é **automático** e configurado pelo workflow **Deploy API**, sem passo manual:
+
+- o script [`deploy/backup.sh`](deploy/backup.sh) é copiado para `~/controlefinanceiro/backup.sh`;
+- o cron do usuário `deploy` roda o script **todo dia às 03:15** (horário do servidor; o fuso aparece no log do deploy);
+- **cada deploy da API faz um backup antes** de trocar o container, porque as migrations rodam ao iniciar;
+- os arquivos ficam em `~/backups/controlefinanceiro/controlefinanceiro_AAAA-MM-DD_HHMMSS.sql.gz` (pasta com permissão 700). Os que têm mais de **14 dias** são apagados;
+- o script confere se o gzip está íntegro e se o dump chegou ao fim (`Dump completed`). Se algo falhar, o arquivo é descartado.
+
+```bash
+ssh deploy@187.53.96.201
+
+crontab -l                                         # deve mostrar a linha do backup.sh
+ls -lh ~/backups/controlefinanceiro/               # backups existentes
+tail -n 20 ~/backups/controlefinanceiro/backup.log # resultado das execuções do cron
+~/controlefinanceiro/backup.sh                     # backup manual, na hora
+KEEP_DAYS=30 ~/controlefinanceiro/backup.sh        # outra retenção (só nesta execução)
+```
+
+### Restauração
+
+O dump é gerado com `--databases`, então já contém o `CREATE DATABASE`/`USE` e não é preciso informar o banco:
+
 ```bash
 cd ~/controlefinanceiro
-mkdir -p ~/backups
+alias dcf='docker compose -f docker-compose.prod.yml'
 
-# Backup
-docker compose -f docker-compose.prod.yml exec -T db \
-  sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction "$MYSQL_DATABASE"' \
-  | gzip > ~/backups/controlefinanceiro_$(date +%F_%H%M).sql.gz
-
-# Restauração
-gunzip -c ~/backups/controlefinanceiro_2026-12-02_0300.sql.gz | docker compose -f docker-compose.prod.yml exec -T db \
-  sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
+dcf stop api        # evita escritas durante a restauração
+gunzip -c ~/backups/controlefinanceiro/controlefinanceiro_2026-12-02_031500.sql.gz \
+  | dcf exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'
+dcf start api
 ```
 
-Backup diário às 3h (`crontab -e` como usuário `deploy`):
+### Cópia fora da VPS
 
-```cron
-0 3 * * * cd $HOME/controlefinanceiro && docker compose -f docker-compose.prod.yml exec -T db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction "$MYSQL_DATABASE"' | gzip > $HOME/backups/controlefinanceiro_$(date +\%F).sql.gz && find $HOME/backups -name 'controlefinanceiro_*' -mtime +14 -delete
+Se a VPS for perdida, os backups vão junto. Copie-os de vez em quando para outro lugar. Do seu PC:
+
+```bash
+scp -r deploy@187.53.96.201:backups/controlefinanceiro ./backups-controlefinanceiro
 ```
 
-Copie os backups para fora da VPS de vez em quando (Google Drive, S3, Backblaze…).
+Para automatizar, use `rclone` no cron (Google Drive, S3, Backblaze B2…). A Hostinger também oferece snapshots semanais da VPS no hPanel.
 
 ---
 
@@ -285,5 +306,6 @@ Copie os backups para fora da VPS de vez em quando (Google Drive, S3, Backblaze�
 - [x] Segredos só nos GitHub Secrets e nos `.env.*` da VPS (permissão 600), nunca no Git.
 - [x] CORS restrito ao domínio do frontend em produção.
 - [x] Swagger desabilitado em produção.
-- [ ] Backups automáticos configurados e testados (seção 5).
+- [x] Backup diário automático do MySQL, com retenção de 14 dias (seção 5).
+- [ ] Cópia dos backups para fora da VPS (seção 5).
 - [ ] Considerar não retornar `ex.Message` no `ExceptionMiddleware` em produção (pode expor detalhes internos).
