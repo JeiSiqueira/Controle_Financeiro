@@ -99,26 +99,48 @@ builder.Services.AddScoped<RelatorioExcelService>();
 
 
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseMySql(
-        builder.Configuration.GetConnectionString("DefaultConnection"),
-        ServerVersion.AutoDetect(
-            builder.Configuration.GetConnectionString("DefaultConnection")
-        )
-    )
-);
+{
+    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+
+    // Database:ServerVersion (ex: "8.4.0-mysql") evita conectar no banco só para
+    // detectar a versão — necessário para gerar o bundle de migrations no Docker build.
+    var serverVersionConfig = builder.Configuration["Database:ServerVersion"];
+    var serverVersion = string.IsNullOrWhiteSpace(serverVersionConfig)
+        ? ServerVersion.AutoDetect(connectionString)
+        : ServerVersion.Parse(serverVersionConfig);
+
+    options.UseMySql(connectionString, serverVersion);
+});
 
 // CORS
+// Cors:Origins (ex.: "https://controlefinanceiro.jeimilimendes.com.br", separadas por vírgula)
+// restringe as origens permitidas. Sem valor, qualquer origem é aceita (desenvolvimento).
+var corsOrigins = (builder.Configuration["Cors:Origins"] ?? "")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    options.AddPolicy("Default", policy =>
     {
-        policy.AllowAnyOrigin()
-              .AllowAnyMethod()
+        if (corsOrigins.Length > 0)
+            policy.WithOrigins(corsOrigins);
+        else
+            policy.AllowAnyOrigin();
+
+        policy.AllowAnyMethod()
               .AllowAnyHeader();
     });
 });
 
 var app = builder.Build();
+
+// Aplica migrations pendentes ao iniciar (habilitado via Database__ApplyMigrationsOnStartup=true no Docker)
+if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.Migrate();
+}
 
 // Middleware de tratamento global de exceções
 app.UseMiddleware<ExceptionMiddleware>();
@@ -129,7 +151,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseCors("AllowAll");
+app.UseCors("Default");
 
 app.UseHttpsRedirection();
 
