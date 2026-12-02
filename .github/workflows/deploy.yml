@@ -3,8 +3,9 @@
 # A cada push na branch main:
 #   1. build  -> compila (dotnet publish dentro do Dockerfile), gera a imagem de produção
 #                e publica no GitHub Container Registry (ghcr.io)
-#   2. deploy -> copia o compose para ~/controlefinanceiro na VPS, grava as credenciais
-#                a partir dos secrets, atualiza só o container "api" (e sobe o banco se
+#   2. deploy -> copia o compose e o backup.sh para ~/controlefinanceiro na VPS, grava as
+#                credenciais a partir dos secrets, instala o cron de backup diário, faz um
+#                backup do banco, atualiza só o container "api" (e sobe o banco se
 #                necessário) e espera o healthcheck (/api/health)
 #
 # As migrations do EF Core são aplicadas pela própria API ao iniciar
@@ -96,7 +97,7 @@ jobs:
         id: vars
         run: echo "tag=${{ inputs.tag || github.sha }}" >> "$GITHUB_OUTPUT"
 
-      - name: Copia o compose para a VPS
+      - name: Copia o compose e o script de backup para a VPS
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -104,7 +105,7 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
           fingerprint: ${{ secrets.VPS_FINGERPRINT }}
-          source: 'deploy/docker-compose.prod.yml'
+          source: 'deploy/docker-compose.prod.yml,deploy/backup.sh'
           target: ${{ env.APP_DIR }}
           strip_components: 1
 
@@ -154,8 +155,25 @@ jobs:
               echo "API_IMAGE=$IMAGE" >> .env
             fi
 
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             DC="docker compose -f docker-compose.prod.yml"
+
+            # Backup diário do MySQL (03:15, horário do servidor) no cron do usuário de deploy
+            chmod 700 backup.sh
+            BACKUP_DIR="$HOME/backups/controlefinanceiro"
+            mkdir -p "$BACKUP_DIR"
+            command -v crontab > /dev/null || { echo "ERRO: cron não instalado (sudo apt install cron)" >&2; exit 1; }
+            CRON_LINE="15 3 * * * $HOME/$APP_DIR/backup.sh >> $BACKUP_DIR/backup.log 2>&1"
+            { crontab -l 2>/dev/null | grep -vF "$APP_DIR/backup.sh" || true; echo "$CRON_LINE"; } | crontab -
+            echo "Cron de backup: $(crontab -l | grep -F "$APP_DIR/backup.sh")  [fuso do servidor: $(date +%Z)]"
+
+            # Backup antes de trocar a API (as migrations rodam ao iniciar)
+            if [ -n "$($DC ps -q --status running db 2>/dev/null)" ]; then
+              ./backup.sh
+            else
+              echo "Banco ainda não está rodando: backup pré-deploy ignorado"
+            fi
+
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             $DC pull api
             # Sobe/atualiza só banco e API (o banco só é recriado se a configuração dele mudar)
             $DC up -d --no-build db api
