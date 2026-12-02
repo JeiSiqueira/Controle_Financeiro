@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/*.user
+**/*.suo
+.git/
+.github/
+backend/
+documentação/
+deploy/
+*.md
+.env
+.env.*
+docker-compose*.yml
+Dockerfile

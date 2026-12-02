@@ -1,0 +1,140 @@
+# =========================================================
+# Controle Financeiro - PRODUÇÃO (VPS)
+#
+# Fica em ~/controlefinanceiro na VPS, separado do portfólio (~/portfolio)
+# e do agendamento (~/agendamento). Os arquivos são copiados pelo GitHub
+# Actions dos repositórios Controle_Financeiro (API) e
+# Controle_Financeiro-Frontend (web).
+#
+#   db  : MySQL 8.4 com volume persistente (sem porta exposta)
+#   api : API .NET 10            -> api-controlefinanceiro.<domínio>
+#   web : frontend React (nginx) -> controlefinanceiro.<domínio>
+#
+# O HTTPS é feito pelo Caddy do portfólio, que alcança "api" e "web"
+# pela rede Docker externa "edge" (aliases controlefinanceiro-api /
+# controlefinanceiro-web).
+#
+# Arquivos gerados pelo deploy na VPS (NÃO versionar):
+#   .env      -> API_IMAGE / WEB_IMAGE (versões em uso)
+#   .env.db   -> credenciais do MySQL
+#   .env.api  -> credenciais da API (banco, JWT)
+#
+#   alias dcf='docker compose -f docker-compose.prod.yml'
+# =========================================================
+name: controlefinanceiro
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    env_file: .env.db
+    environment:
+      TZ: America/Sao_Paulo
+    command: ['--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci']
+    volumes:
+      - db_data:/var/lib/mysql # dados persistentes (não apagar!)
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+    logging: *logging
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/jeisiqueira/controle-financeiro-api:latest}
+    restart: unless-stopped
+    # .env.api: ConnectionStrings__DefaultConnection e Jwt__Key
+    env_file: .env.api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Database__ServerVersion: '8.4.0-mysql'
+      # Aplica as migrations pendentes do EF Core ao iniciar
+      Database__ApplyMigrationsOnStartup: 'true'
+      Cors__Origins: ${CORS_ORIGINS:-https://controlefinanceiro.jeimilimendes.com.br}
+      TZ: America/Sao_Paulo
+    expose:
+      - '8080'
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      internal:
+      edge:
+        aliases:
+          - controlefinanceiro-api
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # A imagem .NET (Debian) não tem curl/wget: o teste usa o /dev/tcp do bash
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'bash',
+          '-c',
+          'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n1 <&3 | grep -q " 200 "',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: '0.50'
+    logging: *logging
+
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/jeisiqueira/controle-financeiro-web:latest}
+    restart: unless-stopped
+    expose:
+      - '8080'
+    networks:
+      edge:
+        aliases:
+          - controlefinanceiro-web
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: '0.25'
+    logging: *logging
+
+networks:
+  # Rede só entre api e banco, sem acesso à internet
+  internal:
+    internal: true
+  # Rede compartilhada com o Caddy do portfólio (criada pelo deploy: docker network create edge)
+  edge:
+    external: true
+    name: edge
+
+volumes:
+  db_data:
