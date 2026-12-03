@@ -22,6 +22,9 @@
 #   MYSQL_PASSWORD                    senha do usuário da aplicação no MySQL
 #   MYSQL_ROOT_PASSWORD               senha do root do MySQL
 #   JWT_KEY                           chave de assinatura do JWT (>= 32 caracteres)
+#   SMTP_USER, SMTP_PASSWORD          caixa de e-mail que envia a recuperação de senha
+#                                     (opcionais: sem eles o deploy segue, mas o e-mail não é enviado)
+#   SMTP_HOST, SMTP_PORT              opcionais (padrão: smtp.hostinger.com, 465)
 name: Deploy API
 
 on:
@@ -121,13 +124,17 @@ jobs:
           DB_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
           DB_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
           JWT_KEY: ${{ secrets.JWT_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST || 'smtp.hostinger.com' }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT || '465' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
           fingerprint: ${{ secrets.VPS_FINGERPRINT }}
-          envs: IMAGE,GHCR_USER,GHCR_TOKEN,APP_DIR,DB_NAME,DB_USER,DB_PASSWORD,DB_ROOT_PASSWORD,JWT_KEY
+          envs: IMAGE,GHCR_USER,GHCR_TOKEN,APP_DIR,DB_NAME,DB_USER,DB_PASSWORD,DB_ROOT_PASSWORD,JWT_KEY,SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASSWORD
           script: |
             set -eu
             cd "$HOME/$APP_DIR"
@@ -146,6 +153,14 @@ jobs:
               "$DB_NAME" "$DB_USER" "$DB_PASSWORD" "$DB_ROOT_PASSWORD" > .env.db
             printf 'ConnectionStrings__DefaultConnection=Server=db;Port=3306;Database=%s;User=%s;Password=%s;\nJwt__Key=%s\n' \
               "$DB_NAME" "$DB_USER" "$DB_PASSWORD" "$JWT_KEY" > .env.api
+
+            # SMTP da recuperação de senha (o remetente é a própria caixa SMTP_USER)
+            if [ -n "${SMTP_USER:-}" ] && [ -n "${SMTP_PASSWORD:-}" ]; then
+              printf 'Email__SmtpHost=%s\nEmail__SmtpPort=%s\nEmail__SmtpUser=%s\nEmail__SmtpPassword=%s\n' \
+                "$SMTP_HOST" "$SMTP_PORT" "$SMTP_USER" "$SMTP_PASSWORD" >> .env.api
+            else
+              echo "AVISO: secrets SMTP_USER/SMTP_PASSWORD ausentes: a recuperação de senha não enviará e-mails"
+            fi
 
             # Versão em uso fica gravada no .env (reinícios do servidor mantêm a mesma imagem)
             touch .env

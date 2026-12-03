@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Microsoft.OpenApi;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Threading.RateLimiting;
+using Controle_Financeiro.API.Services.Email;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -97,6 +100,53 @@ builder.Services.AddScoped<IRelatorioService, RelatorioService>();
 
 builder.Services.AddScoped<RelatorioExcelService>();
 
+// Recuperação de senha: tokens + envio de e-mail em segundo plano (SMTP)
+builder.Services.AddScoped<ITokenRedefinicaoSenhaRepository, TokenRedefinicaoSenhaRepository>();
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.Secao));
+builder.Services.AddSingleton<FilaEmail>();
+builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddHostedService<EnvioEmailBackgroundService>();
+
+// Limite de tentativas por IP nas rotas de recuperação de senha
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json";
+        await context.HttpContext.Response.WriteAsync(
+            "{\"message\":\"Muitas tentativas. Aguarde alguns minutos e tente novamente.\"}",
+            cancellationToken);
+    };
+
+    // Pedidos de link: 5 a cada 15 min por IP (evita spam de e-mails)
+    options.AddPolicy("esqueci-senha", httpContext =>
+        LimitePorIp(httpContext, permitidas: 5));
+
+    // Troca de senha: 10 a cada 15 min por IP (evita tentar adivinhar tokens)
+    options.AddPolicy("redefinir-senha", httpContext =>
+        LimitePorIp(httpContext, permitidas: 10));
+
+    static RateLimitPartition<string> LimitePorIp(HttpContext httpContext, int permitidas) =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permitidas,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0
+            });
+});
+
+// Em produção a API fica atrás do Caddy: o IP do cliente vem no X-Forwarded-For.
+// A API não publica portas, só o Caddy (rede Docker "edge") a alcança.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
@@ -142,6 +192,8 @@ if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
     db.Database.Migrate();
 }
 
+app.UseForwardedHeaders();
+
 // Middleware de tratamento global de exceções
 app.UseMiddleware<ExceptionMiddleware>();
 
@@ -158,6 +210,8 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 
 app.UseAuthorization();
+
+app.UseRateLimiter();
 
 app.MapControllers();
 
