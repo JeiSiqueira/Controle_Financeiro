@@ -64,7 +64,7 @@ O ASP.NET Core lê `__` como separador de seção, então nenhum segredo fica no
 | `Database__ApplyMigrationsOnStartup` | `true` aplica as migrations pendentes ao iniciar |
 | `Cors__Origins` | Origens permitidas, separadas por vírgula. Vazio = qualquer origem (desenvolvimento). |
 | `ASPNETCORE_ENVIRONMENT` | `Development` habilita o Swagger; `Production` desabilita |
-| `Email__SmtpHost` / `Email__SmtpPort` | Servidor SMTP da recuperação de senha (produção: `smtp.hostinger.com` / `465`). Vazio = e-mail não é enviado. |
+| `Email__SmtpHost` / `Email__SmtpPort` | Servidor SMTP da recuperação de senha (produção: `smtp-relay.brevo.com` / `587`). Vazio = e-mail não é enviado. |
 | `Email__SmtpUser` / `Email__SmtpPassword` | Caixa de e-mail que envia (também é o remetente) |
 | `Email__Remetente` / `Email__RemetenteNome` | Opcionais: outro endereço/nome de remetente (padrão: `SmtpUser` / "Controle Financeiro") |
 | `Email__FrontendUrl` | Endereço do site, usado no link do e-mail |
@@ -158,8 +158,7 @@ Em **Settings → Secrets and variables → Actions** de **cada** repositório:
 | `MYSQL_PASSWORD` | ✔ | |
 | `MYSQL_ROOT_PASSWORD` | ✔ | |
 | `JWT_KEY` | ✔ | |
-| `SMTP_USER`, `SMTP_PASSWORD` — caixa de e-mail da Hostinger (seção 3.6) | ✔ | |
-| `SMTP_HOST`, `SMTP_PORT` (opcionais, padrão `smtp.hostinger.com` / `465`) | ✔ | |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` — SMTP da Brevo (seção 3.6) | ✔ | |
 
 Gere as senhas **só com letras e números** (elas entram na connection string, onde `;` quebraria a configuração):
 
@@ -204,24 +203,27 @@ curl -I https://controlefinanceiro.jeimilimendes.com.br
 
 Abra https://controlefinanceiro.jeimilimendes.com.br, crie uma conta e faça login.
 
-### 3.6 E-mail da recuperação de senha (Hostinger)
+### 3.6 E-mail da recuperação de senha (Brevo)
 
-O "Esqueci minha senha" envia um link por e-mail usando uma caixa do **Hostinger Email** com o domínio
-(ex.: `nao-responda@jeimilimendes.com.br`).
+O "Esqueci minha senha" envia um link por e-mail pelo SMTP da **Brevo**, com remetente do domínio
+(ex.: `nao-responda@jeimilimendes.com.br`). É a mesma conta usada pelo Agendamento.
 
-1. **hPanel → E-mails:** contrate/ative o plano de e-mail para `jeimilimendes.com.br` e crie a caixa.
-2. **DNS no Registro.br:** o hPanel mostra os registros a criar (**MX**, **SPF** `TXT`, **DKIM** `TXT`/`CNAME`
-   e, de preferência, **DMARC** `TXT _dmarc`). Sem SPF/DKIM os e-mails tendem a cair no spam.
-3. **Secrets no GitHub** (repositório da API):
+1. **Brevo → Remetentes e domínios:** domínio `jeimilimendes.com.br` autenticado (registros `brevo-code`,
+   DKIM `brevo1/brevo2._domainkey` e DMARC no Registro.br) e o remetente cadastrado.
+2. **Brevo → SMTP e API → SMTP:** anote o **login SMTP** (ex.: `xxxx@smtp-brevo.com`) e gere uma **chave SMTP**.
+3. **Secrets no GitHub** (repositório da API), mesmos nomes do `minhaapi-agendamentos`:
 
-   ```bash
-   gh secret set SMTP_USER     -R JeiSiqueira/Controle_Financeiro   # ex.: nao-responda@jeimilimendes.com.br
-   gh secret set SMTP_PASSWORD -R JeiSiqueira/Controle_Financeiro   # senha da caixa (digitada, não fica no histórico)
-   ```
+   | Secret | Valor |
+   |---|---|
+   | `SMTP_HOST` | `smtp-relay.brevo.com` |
+   | `SMTP_PORT` | `587` (opcional, é o padrão) |
+   | `SMTP_USER` | login SMTP da Brevo |
+   | `SMTP_PASS` | chave SMTP da Brevo |
+   | `SMTP_FROM` | remetente validado na Brevo |
 
 4. **Deploy da API** (push na `main` ou Actions → Deploy API → Run workflow). O workflow grava o SMTP no `.env.api`.
 
-Sem esses secrets o deploy continua funcionando: o site responde normalmente, mas o e-mail não é enviado
+Sem `SMTP_HOST` o deploy continua funcionando: o site responde normalmente, mas o e-mail não é enviado
 e o log da API mostra `SMTP não configurado`.
 
 Como funciona:
@@ -332,7 +334,7 @@ Para automatizar, use `rclone` no cron (Google Drive, S3, Backblaze B2…). A Ho
 | Certificado não é emitido | DNS ainda não propagou. Veja `docker compose -f ~/portfolio/docker-compose.prod.yml logs caddy`. |
 | Erro de **CORS** no navegador | O frontend precisa estar em uma origem listada em `Cors__Origins` (padrão: `https://controlefinanceiro.jeimilimendes.com.br`). |
 | Login falha com 500 | `JWT_KEY` com menos de 32 caracteres. |
-| "Esqueci minha senha" não chega | `dcf logs api \| grep -i e-mail`. `SMTP não configurado` = faltam os secrets `SMTP_*` (seção 3.6); `Authentication failed` = usuário/senha da caixa; e-mail no spam = faltam SPF/DKIM no DNS. |
+| "Esqueci minha senha" não chega | `dcf logs api \| grep -i e-mail`. `SMTP não configurado` = faltam os secrets `SMTP_*` (seção 3.6); `Authentication failed` = `SMTP_USER`/`SMTP_PASS` errados; `Sender not valid` = `SMTP_FROM` não cadastrado na Brevo; e-mail no spam = domínio não autenticado na Brevo. |
 
 ---
 

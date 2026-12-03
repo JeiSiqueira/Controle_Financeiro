@@ -8,7 +8,7 @@ public class EmailOptions
     // Ex.: smtp.hostinger.com. Vazio = envio desligado (o e-mail só é registrado no log)
     public string SmtpHost { get; set; } = string.Empty;
 
-    // 465 = SSL direto (Hostinger); 587 = STARTTLS
+    // 465 = SSL direto; 587 = STARTTLS obrigatório (Brevo); 1025 = Mailpit local, sem TLS
     public int SmtpPort { get; set; } = 465;
 
     public string SmtpUser { get; set; } = string.Empty;

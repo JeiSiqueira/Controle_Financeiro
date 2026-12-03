@@ -59,7 +59,9 @@ public class EnvioEmailBackgroundService : BackgroundService
 
         var seguranca = _options.SmtpPort == 465
             ? SecureSocketOptions.SslOnConnect
-            : SecureSocketOptions.StartTlsWhenAvailable;
+            : _options.SmtpPort == 1025
+                ? SecureSocketOptions.None            // Mailpit local (sem TLS)
+                : SecureSocketOptions.StartTls;      // 587: exige STARTTLS
 
         using var smtp = new SmtpClient { Timeout = 30_000 };
         await smtp.ConnectAsync(_options.SmtpHost, _options.SmtpPort, seguranca, cancellationToken);
