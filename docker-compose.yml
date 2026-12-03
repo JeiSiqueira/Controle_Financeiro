@@ -57,6 +57,11 @@ services:
       Database__ServerVersion: "8.4.0-mysql"
       # Chave apenas para desenvolvimento (mínimo 32 caracteres para HS256)
       Jwt__Key: "chave-de-desenvolvimento-local-nao-usar-em-producao-123456"
+      # E-mails (recuperação de senha) vão para o Mailpit: http://localhost:8025
+      Email__SmtpHost: mailpit
+      Email__SmtpPort: "1025"
+      Email__Remetente: nao-responda@controlefinanceiro.local
+      Email__FrontendUrl: http://localhost:5173
       TZ: America/Sao_Paulo
     ports:
       - "${API_HOST_PORT:-5015}:8080"
@@ -65,6 +70,14 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+
+  # Caixa de e-mail falsa para desenvolvimento (captura tudo, não envia nada)
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: cf-mailpit-dev
+    restart: unless-stopped
+    ports:
+      - "8025:8025"   # interface web
 
 volumes:
   mysql-data:

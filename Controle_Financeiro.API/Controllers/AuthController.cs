@@ -2,6 +2,7 @@ using Controle_Financeiro.Application.DTOs.Auth;
 using Controle_Financeiro.Application.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
 
 namespace Controle_Financeiro.API.Controllers;
@@ -39,6 +40,33 @@ public class AuthController : ControllerBase
             success = true,
             message = "Login realizado com sucesso.",
             data = response
+        });
+    }
+
+    // Resposta sempre igual, exista o e-mail ou não
+    [HttpPost("esqueci-senha")]
+    [EnableRateLimiting("esqueci-senha")]
+    public async Task<IActionResult> EsqueciSenha(EsqueciSenhaDto dto)
+    {
+        await _authService.SolicitarRedefinicaoSenhaAsync(dto);
+
+        return Ok(new
+        {
+            success = true,
+            message = "Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha em instantes."
+        });
+    }
+
+    [HttpPost("redefinir-senha")]
+    [EnableRateLimiting("redefinir-senha")]
+    public async Task<IActionResult> RedefinirSenha(RedefinirSenhaDto dto)
+    {
+        await _authService.RedefinirSenhaAsync(dto);
+
+        return Ok(new
+        {
+            success = true,
+            message = "Senha redefinida com sucesso. Faça login com a nova senha."
         });
     }
 

@@ -64,6 +64,10 @@ O ASP.NET Core lê `__` como separador de seção, então nenhum segredo fica no
 | `Database__ApplyMigrationsOnStartup` | `true` aplica as migrations pendentes ao iniciar |
 | `Cors__Origins` | Origens permitidas, separadas por vírgula. Vazio = qualquer origem (desenvolvimento). |
 | `ASPNETCORE_ENVIRONMENT` | `Development` habilita o Swagger; `Production` desabilita |
+| `Email__SmtpHost` / `Email__SmtpPort` | Servidor SMTP da recuperação de senha (produção: `smtp-relay.brevo.com` / `587`). Vazio = e-mail não é enviado. |
+| `Email__SmtpUser` / `Email__SmtpPassword` | Caixa de e-mail que envia (também é o remetente) |
+| `Email__Remetente` / `Email__RemetenteNome` | Opcionais: outro endereço/nome de remetente (padrão: `SmtpUser` / "Controle Financeiro") |
+| `Email__FrontendUrl` | Endereço do site, usado no link do e-mail |
 
 ---
 
@@ -84,6 +88,7 @@ docker compose up -d --build
 | Swagger | http://localhost:5015/swagger |
 | Health check | http://localhost:5015/api/health |
 | MySQL | `localhost:3307` — usuário `app` / senha `app`, banco `controle_financeiro` |
+| Mailpit (e-mails enviados) | http://localhost:8025 — captura o e-mail de "Esqueci minha senha", nada sai para a internet |
 
 ```bash
 docker compose logs -f api          # logs da API
@@ -153,6 +158,7 @@ Em **Settings → Secrets and variables → Actions** de **cada** repositório:
 | `MYSQL_PASSWORD` | ✔ | |
 | `MYSQL_ROOT_PASSWORD` | ✔ | |
 | `JWT_KEY` | ✔ | |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` — SMTP da Brevo (seção 3.6) | ✔ | |
 
 Gere as senhas **só com letras e números** (elas entram na connection string, onde `;` quebraria a configuração):
 
@@ -196,6 +202,38 @@ curl -I https://controlefinanceiro.jeimilimendes.com.br
 ```
 
 Abra https://controlefinanceiro.jeimilimendes.com.br, crie uma conta e faça login.
+
+### 3.6 E-mail da recuperação de senha (Brevo)
+
+O "Esqueci minha senha" envia um link por e-mail pelo SMTP da **Brevo**, com remetente do domínio
+(ex.: `nao-responda@jeimilimendes.com.br`). É a mesma conta usada pelo Agendamento.
+
+1. **Brevo → Remetentes e domínios:** domínio `jeimilimendes.com.br` autenticado (registros `brevo-code`,
+   DKIM `brevo1/brevo2._domainkey` e DMARC no Registro.br) e o remetente cadastrado.
+2. **Brevo → SMTP e API → SMTP:** anote o **login SMTP** (ex.: `xxxx@smtp-brevo.com`) e gere uma **chave SMTP**.
+3. **Secrets no GitHub** (repositório da API), mesmos nomes do `minhaapi-agendamentos`:
+
+   | Secret | Valor |
+   |---|---|
+   | `SMTP_HOST` | `smtp-relay.brevo.com` |
+   | `SMTP_PORT` | `587` (opcional, é o padrão) |
+   | `SMTP_USER` | login SMTP da Brevo |
+   | `SMTP_PASS` | chave SMTP da Brevo |
+   | `SMTP_FROM` | remetente validado na Brevo |
+
+4. **Deploy da API** (push na `main` ou Actions → Deploy API → Run workflow). O workflow grava o SMTP no `.env.api`.
+
+Sem `SMTP_HOST` o deploy continua funcionando: o site responde normalmente, mas o e-mail não é enviado
+e o log da API mostra `SMTP não configurado`.
+
+Como funciona:
+
+- O link vale **30 minutos** e só pode ser usado uma vez; pedir um novo invalida o anterior.
+- O banco guarda só o **hash SHA-256** do token, nunca o link.
+- A resposta é sempre a mesma, exista o e-mail ou não, e o envio acontece em segundo plano.
+- Limites por IP: 5 pedidos de link e 10 trocas de senha a cada 15 minutos. Por usuário: 1 e-mail a cada 2 minutos.
+
+Testar: `dcf logs -f api | grep -i e-mail` mostra `E-mail de redefinição de senha enviado.` ou o erro do SMTP.
 
 ---
 
@@ -296,6 +334,7 @@ Para automatizar, use `rclone` no cron (Google Drive, S3, Backblaze B2…). A Ho
 | Certificado não é emitido | DNS ainda não propagou. Veja `docker compose -f ~/portfolio/docker-compose.prod.yml logs caddy`. |
 | Erro de **CORS** no navegador | O frontend precisa estar em uma origem listada em `Cors__Origins` (padrão: `https://controlefinanceiro.jeimilimendes.com.br`). |
 | Login falha com 500 | `JWT_KEY` com menos de 32 caracteres. |
+| "Esqueci minha senha" não chega | `dcf logs api \| grep -i e-mail`. `SMTP não configurado` = faltam os secrets `SMTP_*` (seção 3.6); `Authentication failed` = `SMTP_USER`/`SMTP_PASS` errados; `Sender not valid` = `SMTP_FROM` não cadastrado na Brevo; e-mail no spam = domínio não autenticado na Brevo. |
 
 ---
 
